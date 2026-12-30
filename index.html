@@ -533,6 +533,29 @@
                 </div>
             </div>
 
+            <!-- Logged sessions per officer and month, whether or not Lampiran A has been submitted -->
+            <div class="card p-6 space-y-5">
+                <span class="ribbon yellow" data-i18n="activityBadge"></span>
+                <h3 class="h-display text-lg mt-2" data-i18n="activityTitle"></h3>
+                <p class="text-xs text-gray-700" data-i18n="activityNote"></p>
+                <div class="table-wrap overflow-x-auto">
+                    <table class="table-brut">
+                        <thead>
+                            <tr>
+                                <th data-i18n="thOfficerId"></th>
+                                <th data-i18n="thOfficerName"></th>
+                                <th data-i18n="thMonth"></th>
+                                <th data-i18n="thHours"></th>
+                                <th data-i18n="thAchievement"></th>
+                                <th data-i18n="thLastSession"></th>
+                                <th data-i18n="thLampiranA"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="admin_activity_table_body"></tbody>
+                    </table>
+                </div>
+            </div>
+
             <!-- Admin submissions table -->
             <div class="card p-6 space-y-5">
                 <span class="ribbon">Rekod Diterima</span>
@@ -661,6 +684,11 @@
                 downloadPdf: "Muat Turun", saveCopy: "Simpan Salinan PDF",
                 saveCopyPrompt: "Simpan salinan Lampiran A ini untuk rekod anda. Salinan juga boleh dimuat turun kemudian dari Sejarah Penyerahan Saya.",
                 adminBadge: "Dashboard Pentadbir (TPP 1)",
+                activityBadge: "Sesi Direkod", activityTitle: "Aktiviti Klinikal Mengikut Pegawai",
+                activityNote: "Dikira terus daripada sesi kehadiran yang direkod, termasuk pegawai yang belum menghantar Lampiran A.",
+                thLastSession: "Sesi Terakhir", thLampiranA: "Lampiran A",
+                lampiranSent: "DIHANTAR", lampiranPending: "BELUM DIHANTAR",
+                noActivity: "Tiada sesi direkodkan.", loadingActivity: "Memuat turun sesi kehadiran...",
                 adminTitle: "Pemantauan Aktiviti Klinikal & Pematuhan PPTUK",
                 adminEmail: "Emel Pentadbir: ferwahn@moh.gov.my",
                 allMonths: "Semua Bulan", reloadData: "Segar Semula Data",
@@ -757,6 +785,11 @@
                 downloadPdf: "Download", saveCopy: "Save a Copy (PDF)",
                 saveCopyPrompt: "Save a copy of this Appendix A for your records. You can also download it later from My Submission History.",
                 adminBadge: "Admin Dashboard (TPP 1)",
+                activityBadge: "Logged Sessions", activityTitle: "Clinical Activity by Officer",
+                activityNote: "Counted directly from logged attendance sessions, including officers who have not submitted Appendix A.",
+                thLastSession: "Last Session", thLampiranA: "Appendix A",
+                lampiranSent: "SUBMITTED", lampiranPending: "NOT SUBMITTED",
+                noActivity: "No sessions logged.", loadingActivity: "Loading attendance sessions...",
                 adminTitle: "PPTUK Clinical Activity & Compliance Monitoring",
                 adminEmail: "Admin Email: ferwahn@moh.gov.my",
                 allMonths: "All Months", reloadData: "Reload Data",
@@ -815,6 +848,8 @@
         let attendanceSessions = [];
         let mySubmissions = [];
         let adminSubmissions = [];
+        let adminActivity = [];        // one row per officer and month, from logged sessions
+        let adminActivityError = "";
         let pads = {};   // signature pads: att = supervisor (session form), lb = officer (Lampiran A)
 
         function t(key, vars) {
@@ -905,6 +940,15 @@
             const idx = MONTHS.ms.indexOf(parts[0]);
             return idx >= 0 ? `${MONTHS[lang][idx]} ${parts[1] || ''}`.trim() : msLabel;
         }
+        /** Google Sheets may turn "November 2026" into a date and "33.1%" into 0.331; undo both. */
+        function normalizeSubmission(s) {
+            const d = String(s.month).match(/^[A-Z][a-z]{2} ([A-Z][a-z]{2}) \d{1,2} (\d{4})/);
+            const idx = d ? "JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(d[1]) / 3 : -1;
+            const month = idx >= 0 ? `${MONTHS.ms[idx]} ${d[2]}` : s.month;
+            const pct = String(s.percentage);
+            const percentage = /^\d+(\.\d+)?$/.test(pct) ? (parseFloat(pct) * 100).toFixed(1) + "%" : pct;
+            return { ...s, month, percentage };
+        }
         function selectedMonth() {
             return document.getElementById('report_month_select').value;
         }
@@ -986,6 +1030,8 @@
             attendanceSessions = [];
             mySubmissions = [];
             adminSubmissions = [];
+            adminActivity = [];
+            adminActivityError = "";
         }
 
         function logout() {
@@ -1397,7 +1443,7 @@
         async function loadMySubmissions() {
             try {
                 const res = await api("GET_MY_SUBMISSIONS");
-                mySubmissions = res.submissions;
+                mySubmissions = res.submissions.map(normalizeSubmission);
             } catch (err) {
                 mySubmissions = [];
             }
@@ -1426,9 +1472,10 @@
         async function loadAdminData() {
             const tbody = document.getElementById('admin_submissions_table_body');
             tbody.innerHTML = `<tr><td colspan="9" class="p-6 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i> ${esc(t('loadingReports'))}</td></tr>`;
+            loadAdminActivity();
             try {
                 const res = await api("ADMIN_GET_SUBMISSIONS");
-                adminSubmissions = res.submissions;
+                adminSubmissions = res.submissions.map(normalizeSubmission);
             } catch (err) {
                 adminSubmissions = [];
                 tbody.innerHTML = `<tr><td colspan="9" class="p-6 text-center text-red-600">${esc(err.message)}</td></tr>`;
@@ -1438,11 +1485,66 @@
             renderAdminTable();
         }
 
+        async function loadAdminActivity() {
+            document.getElementById('admin_activity_table_body').innerHTML =
+                `<tr><td colspan="7" class="p-6 text-center text-gray-500"><i class="fas fa-spinner fa-spin mr-2"></i> ${esc(t('loadingActivity'))}</td></tr>`;
+            try {
+                const res = await api("ADMIN_GET_SESSIONS", { withSignatures: false });
+                adminActivity = summarizeSessions(res.sessions);
+                adminActivityError = "";
+            } catch (err) {
+                adminActivity = [];
+                adminActivityError = err.message;
+            }
+            populateAdminFilter();
+            renderAdminTable();
+        }
+
+        /** Total the sessions per officer and month, newest month first. */
+        function summarizeSessions(sessions) {
+            const groups = {};
+            sessions.forEach(s => {
+                const key = s.date.substring(0, 7);
+                if (!/^\d{4}-\d{2}$/.test(key)) return;
+                const g = groups[key + "|" + s.userId.toLowerCase()] ||= {
+                    key, month: monthLabelMs(key), userId: s.userId, officerName: s.officerName, count: 0, hours: 0, last: ""
+                };
+                g.count++;
+                g.hours += Number(s.hours) || 0;
+                if (s.date > g.last) g.last = s.date;
+            });
+            return Object.values(groups).sort((a, b) => b.key.localeCompare(a.key) || a.officerName.localeCompare(b.officerName));
+        }
+
+        function renderAdminActivity(month) {
+            const tbody = document.getElementById('admin_activity_table_body');
+            const rows = month ? adminActivity.filter(a => a.month === month) : adminActivity;
+            if (adminActivityError || rows.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="p-6 text-center ${adminActivityError ? 'text-red-600' : 'text-gray-400 italic'}">${esc(adminActivityError || t('noActivity'))}</td></tr>`;
+                return;
+            }
+            const submitted = new Set(adminSubmissions.map(s => s.month + "|" + s.userId.toLowerCase()));
+            tbody.innerHTML = rows.map(a => {
+                const pct = a.hours / STANDARD_MONTHLY_HOURS * 100;
+                const sent = submitted.has(a.month + "|" + a.userId.toLowerCase());
+                return `
+                <tr class="border-b hover:bg-gray-50">
+                    <td class="p-3 border font-mono">${esc(a.userId)}</td>
+                    <td class="p-3 border font-bold">${esc(a.officerName)}</td>
+                    <td class="p-3 border">${esc(displayMonthLabel(a.month))}</td>
+                    <td class="p-3 border">${esc(+a.hours.toFixed(2))} ${esc(t('hoursUnit'))} <small class="text-gray-500">(${a.count} ${esc(t('sessionsShort'))})</small></td>
+                    <td class="p-3 border font-bold ${pct >= 30 ? 'text-emerald-700' : 'text-red-600'}">${pct.toFixed(1)}%</td>
+                    <td class="p-3 border whitespace-nowrap">${esc(a.last.split('-').reverse().join('/'))}</td>
+                    <td class="p-3 border"><span class="${sent ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'} text-[10px] font-bold px-2 py-0.5 rounded whitespace-nowrap">${esc(t(sent ? 'lampiranSent' : 'lampiranPending'))}</span></td>
+                </tr>`;
+            }).join('');
+        }
+
         /** Fill the month filter from the data (values stay as the stored Malay labels). */
         function populateAdminFilter() {
             const filter = document.getElementById('admin_month_filter');
             const current = filter.value;
-            const months = [...new Set(adminSubmissions.map(s => s.month))];
+            const months = [...new Set([...adminActivity, ...adminSubmissions].map(r => r.month))];
             filter.innerHTML = `<option value="">${esc(t('allMonths'))}</option>` +
                 months.map(m => `<option value="${esc(m)}">${esc(displayMonthLabel(m))}</option>`).join('');
             if (months.includes(current)) filter.value = current;
@@ -1450,6 +1552,7 @@
 
         function renderAdminTable() {
             const month = document.getElementById('admin_month_filter').value;
+            renderAdminActivity(month);
             const rows = month ? adminSubmissions.filter(s => s.month === month) : adminSubmissions;
             const compliant = rows.filter(s => isCompliant(s.status)).length;
 
