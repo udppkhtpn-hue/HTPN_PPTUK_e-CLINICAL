@@ -300,11 +300,17 @@
                     <div class="card p-6 lg:col-span-1" style="transform:rotate(-.6deg)">
                         <span class="ribbon yellow">01 / Rekod Sesi</span>
                         <div class="card-head pb-3 mb-4 mt-2">
-                            <h3 class="h-display text-lg flex items-center gap-2"><i class="fas fa-user-clock" style="color:var(--red)"></i> <span data-i18n="newSession"></span></h3>
-                            <p class="text-[11px] text-gray-600 mt-1" data-i18n="newSessionSub"></p>
+                            <h3 class="h-display text-lg flex items-center gap-2"><i class="fas fa-user-clock" style="color:var(--red)"></i> <span id="att_form_title"></span></h3>
+                            <p id="att_form_sub" class="text-[11px] text-gray-600 mt-1"></p>
                         </div>
 
-                        <form id="attendance_form" onsubmit="handleAttendanceSubmit(event)" class="space-y-4 text-xs">
+                        <!-- Shown only while an existing session is being edited -->
+                        <div id="att_edit_banner" class="hidden mb-4 p-3 text-xs space-y-2" style="background:var(--yellow);border:3px solid var(--ink)">
+                            <p id="att_edit_note" class="font-bold"></p>
+                            <button type="button" onclick="cancelEdit()" class="btn btn-white !py-1"><i class="fas fa-times"></i> <span data-i18n="cancelEdit"></span></button>
+                        </div>
+
+                        <form id="attendance_form" onsubmit="handleAttendanceSubmit(event)" oninput="updateEditNote()" class="space-y-4 text-xs">
                             <div>
                                 <label class="field-label" for="att_date" data-i18n="dutyDate"></label>
                                 <input type="date" id="att_date" required class="field">
@@ -363,7 +369,7 @@
                             </div>
 
                             <button type="submit" id="att_submit_btn" class="btn btn-ink w-full py-3">
-                                <i class="fas fa-check-circle"></i> <span data-i18n="saveSession"></span>
+                                <i class="fas fa-clipboard-list"></i> <span data-i18n="reviewSession"></span>
                             </button>
                         </form>
                     </div>
@@ -590,6 +596,20 @@
     </footer>
 </div>
 
+    <!-- Review Modal: every detail is shown and must be confirmed before a session is saved -->
+    <div id="modal_review" class="fixed inset-0 bg-black/70 hidden items-center justify-center z-50 p-4" role="dialog" aria-modal="true" aria-labelledby="review_title">
+        <div class="modal-box max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
+            <h3 id="review_title" class="h-display text-lg"></h3>
+            <p class="text-xs text-gray-700" data-i18n="reviewSub"></p>
+            <div id="review_warnings" class="hidden p-3 text-xs font-bold space-y-1" style="background:var(--yellow);border:3px solid var(--ink)"></div>
+            <table class="w-full text-xs"><tbody id="review_rows"></tbody></table>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button type="button" id="review_back_btn" onclick="closeReview()" class="btn btn-white w-full"><i class="fas fa-pen"></i> <span data-i18n="reviewBack"></span></button>
+                <button type="button" id="review_confirm_btn" onclick="confirmSession()" class="btn btn-ink w-full"><i class="fas fa-check-circle"></i> <span data-i18n="reviewConfirm"></span></button>
+            </div>
+        </div>
+    </div>
+
     <!-- Notification Modal -->
     <div id="modal_notification" class="fixed inset-0 bg-black/70 hidden items-center justify-center z-50 p-4">
         <div class="modal-box max-w-sm w-full p-6 text-center space-y-4">
@@ -646,7 +666,24 @@
                 sigLabel: "Tandatangan Sentuhan Penyelia (Touchscreen)",
                 clear: "Padam",
                 sigHint: "Guna jari / stylus untuk tandatangan di atas skrin.",
-                saveSession: "Simpan Sesi Kehadiran",
+                reviewSession: "Semak & Simpan Sesi",
+                editSession: "Kemaskini sesi", editTitle: "Kemaskini Sesi", editSub: "Betulkan butiran sesi, kemudian semak dan sahkan.",
+                cancelEdit: "Batal Kemaskini",
+                editNoteStart: "Mengemaskini sesi {date}. Perubahan selain Perincian memerlukan tandatangan penyelia yang baharu.",
+                editNoteSig: "Mengemaskini sesi {date}. Butiran telah berubah: tandatangan penyelia yang baharu DIPERLUKAN.",
+                needNewSig: "Butiran sesi telah berubah. Sila dapatkan tandatangan penyelia yang baharu sebelum menyimpan.",
+                noChanges: "Tiada perubahan untuk disimpan.",
+                reviewTitleNew: "Semak Sebelum Simpan", reviewTitleEdit: "Semak Perubahan",
+                reviewSub: "Pastikan semua butiran di bawah adalah betul sebelum mengesahkan.",
+                reviewBack: "Kembali & Betulkan", reviewConfirm: "Sahkan & Simpan",
+                rvDate: "Tarikh Bertugas", rvTime: "Masa", rvHours: "Jumlah Jam", rvActivity: "Aktiviti", rvDetails: "Perincian",
+                rvSup: "Penyelia", rvSupRole: "Jawatan Penyelia", rvSig: "Tandatangan", rvSigKept: "Tandatangan sedia ada dikekalkan",
+                rvWas: "Asal:",
+                warnLong: "Sesi ini melebihi 12 jam. Sila semak masa mula dan tamat.",
+                warnMismatch: "Jumlah jam ({hours}) tidak sama dengan tempoh masa ({calc} jam).",
+                warnFuture: "Tarikh bertugas belum tiba.",
+                sessionUpdated: "Sesi kehadiran berjaya dikemaskini!",
+                resubmitNote: "Lampiran A bagi {months} telah dihantar sebelum ini. Sila hantar semula supaya TPP 1 menerima versi terkini.",
                 sessionsTitle: "Senarai Sesi Kehadiran Direkodkan",
                 sessionsSub: "Sesi yang telah ditandatangani dan disahkan bagi",
                 sessionsCount: "{n} Sesi",
@@ -747,7 +784,24 @@
                 sigLabel: "Supervisor Touch Signature (Touchscreen)",
                 clear: "Clear",
                 sigHint: "Use a finger / stylus to sign on the screen.",
-                saveSession: "Save Attendance Session",
+                reviewSession: "Review & Save Session",
+                editSession: "Edit session", editTitle: "Edit Session", editSub: "Correct the session details, then review and confirm.",
+                cancelEdit: "Cancel Edit",
+                editNoteStart: "Editing the session on {date}. Changing anything except Details needs a new supervisor signature.",
+                editNoteSig: "Editing the session on {date}. Details have changed: a new supervisor signature is REQUIRED.",
+                needNewSig: "The session details have changed. Please get a new supervisor signature before saving.",
+                noChanges: "There are no changes to save.",
+                reviewTitleNew: "Review Before Saving", reviewTitleEdit: "Review Changes",
+                reviewSub: "Make sure every detail below is correct before you confirm.",
+                reviewBack: "Go Back & Correct", reviewConfirm: "Confirm & Save",
+                rvDate: "Duty Date", rvTime: "Time", rvHours: "Total Hours", rvActivity: "Activity", rvDetails: "Details",
+                rvSup: "Supervisor", rvSupRole: "Supervisor Position", rvSig: "Signature", rvSigKept: "Existing signature kept",
+                rvWas: "Was:",
+                warnLong: "This session is longer than 12 hours. Please check the start and end times.",
+                warnMismatch: "Total hours ({hours}) do not match the time range ({calc} hours).",
+                warnFuture: "The duty date is in the future.",
+                sessionUpdated: "Attendance session updated successfully!",
+                resubmitNote: "Appendix A for {months} was already submitted. Please submit it again so TPP 1 receives the latest version.",
                 sessionsTitle: "Recorded Attendance Sessions",
                 sessionsSub: "Signed and verified sessions for",
                 sessionsCount: "Sessions: {n}",
@@ -828,6 +882,9 @@
             "Nama penyelia diperlukan.": "Supervisor name is required.",
             "Anda hanya boleh memadam sesi anda sendiri.": "You can only delete your own sessions.",
             "Sesi tidak dijumpai.": "Session not found.",
+            "Anda hanya boleh mengemaskini sesi anda sendiri.": "You can only edit your own sessions.",
+            "Tandatangan penyelia yang baharu diperlukan kerana butiran sesi telah berubah.": "A new supervisor signature is required because the session details have changed.",
+            "Tiada perubahan untuk disimpan.": "There are no changes to save.",
             "Bulan laporan tidak sah.": "Invalid report month.",
             "Paraf pegawai diperlukan untuk Lampiran A.": "Officer's initials are required for Appendix A.",
             "Lampiran Jadual Bertugas tidak sah.": "Invalid duty roster attachment.",
@@ -846,6 +903,8 @@
         let currentUser = null;   // { id, name, role }
         let authToken = null;
         let attendanceSessions = [];
+        let editingSession = null;  // the session being edited, or null when the form is for a new one
+        let pendingSession = null;  // details shown in the review modal, waiting for confirmation
         let mySubmissions = [];
         let adminSubmissions = [];
         let adminActivity = [];        // one row per officer and month, from logged sessions
@@ -880,6 +939,7 @@
             populateMonthSelect();
             updateAuthButton();
             updateMonthLabels();
+            renderFormMode();
             renderAttendanceTable();
             recalculateLogbook();
             renderMySubmissions();
@@ -1027,6 +1087,8 @@
             storageRemove("sessionStorage", "pptuk_session");
             currentUser = null;
             authToken = null;
+            closeReview();
+            if (editingSession) resetAttendanceForm();
             attendanceSessions = [];
             mySubmissions = [];
             adminSubmissions = [];
@@ -1168,57 +1230,194 @@
 
 
         // ================= Attendance =================
-        function autoCalcHours() {
-            const s = document.getElementById('att_start').value;
-            const e = document.getElementById('att_end').value;
-            if (!s || !e) return;
+        /** Hours between two "HH:MM" times, to the nearest quarter hour. */
+        function hoursBetween(s, e) {
             const [sh, sm] = s.split(':').map(Number);
             const [eh, em] = e.split(':').map(Number);
             let mins = (eh * 60 + em) - (sh * 60 + sm);
             if (mins <= 0) mins += 24 * 60; // shift past midnight
-            document.getElementById('att_hours').value = Math.round(mins / 15) * 0.25;
+            return Math.round(mins / 15) * 0.25;
         }
 
-        async function handleAttendanceSubmit(e) {
+        function autoCalcHours() {
+            const s = document.getElementById('att_start').value;
+            const e = document.getElementById('att_end').value;
+            if (s && e) document.getElementById('att_hours').value = hoursBetween(s, e);
+        }
+
+        function readAttendanceForm() {
+            const val = id => document.getElementById(id).value.trim();
+            return {
+                date: val('att_date'),
+                startTime: val('att_start'),
+                endTime: val('att_end'),
+                hours: parseFloat(val('att_hours')),
+                activityType: val('att_activity'),
+                details: val('att_details'),
+                supervisorName: val('att_supervisor'),
+                supervisorRole: val('att_sup_role')
+            };
+        }
+
+        function resetAttendanceForm() {
+            editingSession = null;
+            document.getElementById('attendance_form').reset();
+            document.getElementById('att_date').value = todayIso();
+            pads.att.clear();
+            renderFormMode();
+        }
+
+        // ----- Editing an existing session -----
+        const SIGNED_FIELDS = ["date", "startTime", "endTime", "hours", "activityType", "supervisorName", "supervisorRole"];
+
+        function fieldChanged(field, data) {
+            return String(editingSession[field] == null ? "" : editingSession[field]).trim() !== String(data[field]).trim();
+        }
+        function hasSignature(s) {
+            return /^https?:/i.test(String(s.signatureRef || ""));
+        }
+        /** The supervisor signed these details, so changing any of them needs a new signature. */
+        function needsNewSignature(data) {
+            return !editingSession || !hasSignature(editingSession) || SIGNED_FIELDS.some(f => fieldChanged(f, data));
+        }
+
+        function editSession(sessionId) {
+            const s = attendanceSessions.find(x => x.sessionId === sessionId);
+            if (!s) return;
+            editingSession = s;
+            const set = (id, v) => { document.getElementById(id).value = v; };
+            set('att_date', s.date);
+            set('att_start', s.startTime);
+            set('att_end', s.endTime);
+            set('att_hours', s.hours);
+            set('att_activity', s.activityType);
+            set('att_details', s.details);
+            set('att_supervisor', s.supervisorName);
+            set('att_sup_role', s.supervisorRole);
+            pads.att.clear();
+            renderFormMode();
+            document.getElementById('attendance_form').closest('.card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function cancelEdit() {
+            resetAttendanceForm();
+        }
+
+        function renderFormMode() {
+            document.getElementById('att_form_title').textContent = t(editingSession ? 'editTitle' : 'newSession');
+            document.getElementById('att_form_sub').textContent = t(editingSession ? 'editSub' : 'newSessionSub');
+            document.getElementById('att_edit_banner').classList.toggle('hidden', !editingSession);
+            updateEditNote();
+        }
+
+        function updateEditNote() {
+            if (!editingSession) return;
+            const key = needsNewSignature(readAttendanceForm()) ? 'editNoteSig' : 'editNoteStart';
+            document.getElementById('att_edit_note').textContent = t(key, { date: displayDate(editingSession.date) });
+        }
+
+        function displayDate(iso) {
+            return String(iso).split('-').reverse().join('/');
+        }
+
+        // ----- Review and confirm -----
+        /** Check the form, then show everything entered. Nothing is saved until confirmSession(). */
+        function handleAttendanceSubmit(e) {
             e.preventDefault();
-            if (!pads.att.isSigned()) {
-                showModal(t('warning'), t('needSig'), "warning");
-                return;
-            }
-            const hours = parseFloat(document.getElementById('att_hours').value);
-            if (!(hours > 0 && hours <= 24)) {
+            const data = readAttendanceForm();
+            if (!(data.hours > 0 && data.hours <= 24)) {
                 showModal(t('warning'), t('badHours'), "warning");
                 return;
             }
-            const data = {
-                date: document.getElementById('att_date').value,
-                startTime: document.getElementById('att_start').value,
-                endTime: document.getElementById('att_end').value,
-                hours,
-                activityType: document.getElementById('att_activity').value,
-                details: document.getElementById('att_details').value.trim(),
-                supervisorName: document.getElementById('att_supervisor').value.trim(),
-                supervisorRole: document.getElementById('att_sup_role').value.trim(),
-                signatureData: pads.att.toDataURL()
-            };
+            const signed = pads.att.isSigned();
+            if (!signed && needsNewSignature(data)) {
+                showModal(t('warning'), t(editingSession ? 'needNewSig' : 'needSig'), "warning");
+                return;
+            }
+            if (editingSession && !signed && !fieldChanged('details', data)) {
+                showModal(t('warning'), t('noChanges'), "warning");
+                return;
+            }
+            data.signatureData = signed ? pads.att.toDataURL() : "";
+            pendingSession = { sessionId: editingSession ? editingSession.sessionId : null, oldDate: editingSession ? editingSession.date : "", data };
+            openReview(data);
+        }
 
-            setBusy('att_submit_btn', true);
+        function openReview(data) {
+            const old = editingSession;
+            const act = v => ACTIVITY_KEYS[v] ? t(ACTIVITY_KEYS[v]) : v;
+            const rows = [
+                ['rvDate', displayDate(data.date), old && displayDate(old.date)],
+                ['rvTime', `${data.startTime} - ${data.endTime}`, old && `${old.startTime} - ${old.endTime}`],
+                ['rvHours', `${data.hours} ${t('hoursUnit')}`, old && `${old.hours} ${t('hoursUnit')}`],
+                ['rvActivity', act(data.activityType), old && act(old.activityType)],
+                ['rvDetails', data.details || '-', old && (old.details.trim() || '-')],
+                ['rvSup', data.supervisorName, old && old.supervisorName.trim()],
+                ['rvSupRole', data.supervisorRole, old && old.supervisorRole.trim()]
+            ];
+            const row = (label, html, changed) => `
+                <tr class="border-b align-top" ${changed ? 'style="background:#fff6c2"' : ''}>
+                    <th class="text-left p-2 w-2/5">${esc(label)}</th><td class="p-2 break-words">${html}</td>
+                </tr>`;
+            const sig = data.signatureData
+                ? `<img src="${esc(data.signatureData)}" alt="${esc(t('rvSig'))}" class="h-14 max-w-full object-contain bg-white border">`
+                : `${old ? signatureCell(old) : ''}<br><small class="text-gray-600">${esc(t('rvSigKept'))}</small>`;
+            document.getElementById('review_rows').innerHTML = rows.map(([key, now, was]) => {
+                const changed = !!old && now !== was;
+                return row(t(key), `<b class="whitespace-pre-line">${esc(now)}</b>${changed ? `<br><small class="text-gray-600">${esc(t('rvWas'))} <s>${esc(was)}</s></small>` : ''}`, changed);
+            }).join('') + row(t('rvSig'), sig, !!old && !!data.signatureData);
+
+            const calc = hoursBetween(data.startTime, data.endTime);
+            const warnings = [];
+            if (data.hours > 12) warnings.push(t('warnLong'));
+            if (Math.abs(calc - data.hours) > 0.01) warnings.push(t('warnMismatch', { hours: data.hours, calc }));
+            if (data.date > todayIso()) warnings.push(t('warnFuture'));
+            const box = document.getElementById('review_warnings');
+            box.innerHTML = warnings.map(w => `<p><i class="fas fa-exclamation-triangle"></i> ${esc(w)}</p>`).join('');
+            box.classList.toggle('hidden', warnings.length === 0);
+
+            document.getElementById('review_title').textContent = t(old ? 'reviewTitleEdit' : 'reviewTitleNew');
+            const modal = document.getElementById('modal_review');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            modal.firstElementChild.scrollTop = 0;
+        }
+
+        function closeReview() {
+            pendingSession = null;
+            const modal = document.getElementById('modal_review');
+            modal.classList.remove('flex');
+            modal.classList.add('hidden');
+        }
+
+        async function confirmSession() {
+            if (!pendingSession) return;
+            const { sessionId, oldDate, data } = pendingSession;
+            pendingSession = null; // a second tap must not save it twice
+            setBusy('review_confirm_btn', true);
+            setBusy('review_back_btn', true);
             try {
-                await api("LOG_ATTENDANCE", { data });
-                document.getElementById('attendance_form').reset();
-                document.getElementById('att_date').value = todayIso();
-                pads.att.clear();
+                if (sessionId) await api("UPDATE_SESSION", { sessionId, data });
+                else await api("LOG_ATTENDANCE", { data });
+                closeReview();
+                resetAttendanceForm();
 
                 // Jump to the month of the session just saved, if it is in the list
                 const key = data.date.substring(0, 7);
                 const sel = document.getElementById('report_month_select');
                 if ([...sel.options].some(o => o.value === key)) sel.value = key;
                 await loadMySessions();
-                showModal(t('success'), t('sessionSaved'), "success");
+
+                // A month already sent to TPP 1 has to be sent again to include this change
+                const months = [...new Set([oldDate.substring(0, 7), key])].filter(k => k && mySubmissions.some(s => s.month === monthLabelMs(k)));
+                const note = months.length ? "\n\n" + t('resubmitNote', { months: months.map(monthLabel).join(", ") }) : "";
+                showModal(t('success'), t(sessionId ? 'sessionUpdated' : 'sessionSaved') + note, note ? "warning" : "success");
             } catch (err) {
+                closeReview(); // the form keeps what was entered, so it can be tried again
                 showModal(t('error'), err.message, "error");
             } finally {
-                setBusy('att_submit_btn', false);
+                setBusy('review_confirm_btn', false);
+                setBusy('review_back_btn', false);
             }
         }
 
@@ -1267,7 +1466,8 @@
                     <td class="p-2 border"><b>${esc(actKey ? t(actKey) : s.activityType)}</b>${s.details ? `<br><small class="text-gray-500">${esc(s.details)}</small>` : ''}</td>
                     <td class="p-2 border">${esc(s.supervisorName)}<br><small class="text-gray-500">${esc(s.supervisorRole)}</small></td>
                     <td class="p-2 border">${signatureCell(s)}</td>
-                    <td class="p-2 border text-center">
+                    <td class="p-2 border text-center whitespace-nowrap">
+                        <button onclick="editSession('${esc(s.sessionId)}')" title="${esc(t('editSession'))}" aria-label="${esc(t('editSession'))}" class="text-blue-600 hover:text-blue-800 p-1 mr-1"><i class="fas fa-pen"></i></button>
                         <button onclick="deleteSession('${esc(s.sessionId)}')" title="${esc(t('deleteSession'))}" class="text-red-600 hover:text-red-800 p-1"><i class="fas fa-trash"></i></button>
                     </td>
                 </tr>`;
@@ -1278,6 +1478,7 @@
             if (!confirm(t('confirmDelete'))) return;
             try {
                 await api("DELETE_SESSION", { sessionId });
+                if (editingSession && editingSession.sessionId === sessionId) cancelEdit();
                 await loadMySessions();
             } catch (err) {
                 showModal(t('error'), err.message, "error");
